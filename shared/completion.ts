@@ -299,7 +299,7 @@ function suggestUnsafe(input: SuggestInput): Suggestion[] {
   }
 
   // --- path position -------------------------------------------------------
-  const prevToken = endsWithSpace ? tokens[tokens.length - 1] : tokens[tokens.length - 2]
+  const prevToken = tokens.length >= 2 ? tokens[tokens.length - 2] : undefined
   const wantsPath =
     (prevToken && PATH_COMMANDS.has(prevToken)) ||
     currentToken.includes('/') ||
@@ -343,6 +343,59 @@ function suggestUnsafe(input: SuggestInput): Suggestion[] {
 /** The single best suggestion, or null. */
 export function bestSuggestion(input: SuggestInput): Suggestion | null {
   return suggest({ ...input, max: 1 })[0] ?? null
+}
+
+export interface PathCompletionContext {
+  /** Directory to list over SFTP for path candidates. */
+  pathDir: string
+  /** `cd` wants directories only; everything else accepts files too. */
+  pathKind: 'files' | 'dirs'
+}
+
+/**
+ * When the cursor is in a path position, returns the directory that must be
+ * listed over SFTP plus the kind of entries to offer. Returns null when the
+ * cursor is completing a command, flag, subcommand or plain history line.
+ *
+ * Mirrors the path branch in `suggest` so the ghost text and the listed
+ * directory always agree.
+ */
+export function pathCompletionContext(line: string): PathCompletionContext | null {
+  if (!line.trim()) return null
+  const tokens = line.split(/\s+/)
+  const startsWithSpace = /^\s/.test(line)
+  const endsWithSpace = /\s$/.test(line)
+  const currentToken = endsWithSpace ? '' : (tokens[tokens.length - 1] ?? '')
+
+  const pathishFirstToken =
+    tokens.length === 1 &&
+    !endsWithSpace &&
+    (currentToken.startsWith('./') ||
+      currentToken.startsWith('../') ||
+      currentToken.startsWith('~/') ||
+      currentToken.startsWith('/'))
+
+  // Still completing the command name itself.
+  if (tokens.length === 1 && !endsWithSpace && !startsWithSpace && !pathishFirstToken) {
+    return null
+  }
+  if (currentToken.startsWith('-')) return null
+
+  const prevToken = tokens.length >= 2 ? tokens[tokens.length - 2] : undefined
+  const wantsPath =
+    (prevToken && PATH_COMMANDS.has(prevToken)) ||
+    currentToken.includes('/') ||
+    currentToken.startsWith('~') ||
+    currentToken.startsWith('.')
+
+  if (!wantsPath) return null
+
+  const slash = currentToken.lastIndexOf('/')
+  const dirPrefix = slash >= 0 ? currentToken.slice(0, slash + 1) : ''
+  return {
+    pathDir: dirPrefix || '.',
+    pathKind: prevToken === 'cd' ? 'dirs' : 'files'
+  }
 }
 
 /**

@@ -29,6 +29,7 @@ function toFormValues(server: ServerView | null): ServerFormValues {
       keyPassphrase: '',
       tags: [],
       notes: '',
+      jumpHostId: null,
       elevate: { enabled: false, preset: 'sudo -s', customCommand: '', passwordMode: 'same', customPassword: '' }
     }
   }
@@ -43,6 +44,7 @@ function toFormValues(server: ServerView | null): ServerFormValues {
     keyPassphrase: '',
     tags: server.tags,
     notes: server.notes,
+    jumpHostId: server.jumpHostId ?? null,
     elevate: {
       enabled: server.elevate.enabled,
       preset: server.elevate.preset,
@@ -68,6 +70,13 @@ export function ServerFormModal() {
 function ServerFormBody() {
   const { serverFormOpen, editing, closeServerForm } = useUi()
   const upsert = useVault((s) => s.upsert)
+  const servers = useVault((s) => s.servers)
+  const jumpOptions = [
+    { value: '', label: 'None — connect directly' },
+    ...servers
+      .filter((s) => s.id !== editing?.id)
+      .map((s) => ({ value: s.id, label: `${s.name} (${s.username}@${s.host})` }))
+  ]
   const [tagsText, setTagsText] = useState(() => editing?.tags.join(', ') ?? '')
   const [error, setError] = useState<string | null>(null)
   const [test, setTest] = useState<TestConnectionResult | null>(null)
@@ -131,6 +140,7 @@ function ServerFormBody() {
         .map((t) => t.trim())
         .filter(Boolean),
       notes: values.notes,
+      jumpHostId: values.jumpHostId || null,
       elevate: {
         enabled: values.elevate.enabled,
         preset: values.elevate.preset,
@@ -280,6 +290,18 @@ function ServerFormBody() {
             No secret is stored in the vault for this server.
           </p>
         )}
+
+        <Field
+          label="Jump host (ProxyJump)"
+          hint="Tunnel through another saved server (bastion). Its host key must be pinned first."
+        >
+          <Select
+            ariaLabel="Jump host"
+            value={watched.jumpHostId ?? ''}
+            onValueChange={(v) => form.setValue('jumpHostId', v || null)}
+            options={jumpOptions}
+          />
+        </Field>
 
         <Field label="Tags" hint="Comma-separated, e.g. production, web">
           <Input value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="production, web" />

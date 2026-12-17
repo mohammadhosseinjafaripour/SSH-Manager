@@ -1,11 +1,12 @@
 import { MessageChannelMain, type WebContents } from 'electron'
-import { Client } from 'ssh2'
+import { Client, type ConnectConfig } from 'ssh2'
 import { SESSION_PORT_CHANNEL } from '@shared/types'
 import type { HealthResult, ServerEntry, TestConnectionResult } from '@shared/types'
 import type { VaultStore } from '../vault/store'
 import { isLiveSessionStatus } from '@shared/session-status'
 import { checkPin, fingerprintOf } from '../hostkeys/verifier'
 import { authConfig } from './auth'
+import { openJumpSocket } from './connection'
 import { SshSession } from './session'
 
 /**
@@ -90,7 +91,22 @@ export class ConnectionManager {
  * checks authentication. It never pins a key: pinning happens only through
  * the first-connect TOFU dialog (or the explicit changed-key flow).
  */
-export function testConnection(server: ServerEntry, store: VaultStore): Promise<TestConnectionResult> {
+export async function testConnection(
+  server: ServerEntry,
+  store: VaultStore
+): Promise<TestConnectionResult> {
+  let jump: { sock: NodeJS.ReadWriteStream; close: () => void } | null = null
+  if (server.jumpHostId) {
+    try {
+      jump = await openJumpSocket(server, store)
+    } catch (err) {
+      return {
+        ok: false,
+        pinned: false,
+        message: err instanceof Error ? err.message : 'Jump host connection failed'
+      }
+    }
+  }
   return new Promise((resolve) => {
     const { host, port, username } = server
     let fingerprint: string | undefined
@@ -103,6 +119,11 @@ export function testConnection(server: ServerEntry, store: VaultStore): Promise<
       if (settled) return
       settled = true
       clearTimeout(timer)
+      try {
+        jump?.close()
+      } catch {
+        /* already gone */
+      }
       try {
         conn.end()
       } catch {
@@ -175,6 +196,7 @@ export function testConnection(server: ServerEntry, store: VaultStore): Promise<
       port,
       username,
       ...auth,
+      ...(jump ? { sock: jump.sock } : {}),
       tryKeyboard: true,
       readyTimeout: 14_000,
       hostVerifier: (key: Buffer, cb?: (ok: boolean) => void) => {
@@ -195,7 +217,7 @@ export function testConnection(server: ServerEntry, store: VaultStore): Promise<
           decide(false)
         }
       }
-    })
+    } as ConnectConfig)
   })
 }
 
@@ -205,7 +227,19 @@ export function testConnection(server: ServerEntry, store: VaultStore): Promise<
  * rejects me" (auth-failed) from "nothing there" (unreachable), which is what
  * you actually want to know when triaging many servers.
  */
-export function probeServer(server: ServerEntry, store: VaultStore): Promise<HealthResult> {
+export async function probeServer(server: ServerEntry, store: VaultStore): Promise<HealthResult> {
+  let jump: { sock: NodeJS.ReadWriteStream; close: () => void } | null = null
+  if (server.jumpHostId) {
+    try {
+      jump = await openJumpSocket(server, store)
+    } catch (err) {
+      return {
+        serverId: server.id,
+        status: 'unreachable',
+        detail: err instanceof Error ? err.message : 'Jump host connection failed'
+      }
+    }
+  }
   return new Promise((resolve) => {
     const started = Date.now()
     let settled = false
@@ -216,6 +250,11 @@ export function probeServer(server: ServerEntry, store: VaultStore): Promise<Hea
       if (settled) return
       settled = true
       clearTimeout(timer)
+      try {
+        jump?.close()
+      } catch {
+        /* gone */
+      }
       try {
         conn.end()
       } catch {
@@ -257,6 +296,7 @@ export function probeServer(server: ServerEntry, store: VaultStore): Promise<Hea
       port: server.port,
       username: server.username,
       ...auth,
+      ...(jump ? { sock: jump.sock } : {}),
       tryKeyboard: true,
       readyTimeout: 11_000,
       hostVerifier: (key: Buffer, cb?: (ok: boolean) => void) => {
@@ -278,7 +318,7 @@ export function probeServer(server: ServerEntry, store: VaultStore): Promise<Hea
           decide(false)
         }
       }
-    })
+    } as ConnectConfig)
   })
 }
 

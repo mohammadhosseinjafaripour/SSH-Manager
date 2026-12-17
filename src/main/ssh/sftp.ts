@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream, promises as fsp } from 'node:fs'
 import { basename, join, posix as pathPosix } from 'node:path'
 import { Client } from 'ssh2'
-import type { SFTPWrapper, FileEntryWithStats } from 'ssh2'
+import type { ConnectConfig, SFTPWrapper, FileEntryWithStats } from 'ssh2'
 import type { ConflictPolicy, RemoteEntry, TransferProgress } from '@shared/types'
 import type { VaultStore } from '../vault/store'
 import { checkPin, fingerprintOf } from '../hostkeys/verifier'
 import { authConfig } from './auth'
+import { openJumpSocket } from './connection'
 
 /**
  * SFTP support: browse a remote directory, upload/download files and whole
@@ -27,6 +28,8 @@ export interface SftpHandle {
   id: string
   client: Client
   sftp: SFTPWrapper
+  /** Closes the jump-host chain, if this SFTP connection went through one. */
+  closeJump?: () => void
 }
 
 function isDir(entry: FileEntryWithStats): boolean {
@@ -46,14 +49,24 @@ function toRemoteEntry(dir: string, entry: FileEntryWithStats): RemoteEntry {
 }
 
 /** Opens a separate SSH+SFTP connection for a server, verifying the host key. */
-export function openSftp(serverId: string, store: VaultStore): Promise<SftpHandle> {
+export async function openSftp(serverId: string, store: VaultStore): Promise<SftpHandle> {
   const server = store.getServer(serverId)
+  // Tunnel through the jump chain when the server is behind a bastion.
+  let jump: { sock: NodeJS.ReadWriteStream; close: () => void } | null = null
+  if (server.jumpHostId) {
+    jump = await openJumpSocket(server, store)
+  }
   return new Promise((resolve, reject) => {
     const client = new Client()
     let settled = false
     const fail = (err: Error) => {
       if (settled) return
       settled = true
+      try {
+        jump?.close()
+      } catch {
+        /* gone */
+      }
       try {
         client.end()
       } catch {
@@ -74,7 +87,7 @@ export function openSftp(serverId: string, store: VaultStore): Promise<SftpHandl
           return
         }
         settled = true
-        resolve({ id: randomUUID(), client, sftp })
+        resolve({ id: randomUUID(), client, sftp, closeJump: jump?.close })
       })
     })
 
@@ -83,6 +96,7 @@ export function openSftp(serverId: string, store: VaultStore): Promise<SftpHandl
       port: server.port,
       username: server.username,
       ...authConfig(server),
+      ...(jump ? { sock: jump.sock } : {}),
       tryKeyboard: true,
       readyTimeout: 20_000,
       hostVerifier: (key: Buffer, cb?: (ok: boolean) => void) => {
@@ -98,7 +112,7 @@ export function openSftp(serverId: string, store: VaultStore): Promise<SftpHandl
           decide(false)
         }
       }
-    })
+    } as ConnectConfig)
   })
 }
 
@@ -113,26 +127,51 @@ export function closeSftp(handle: SftpHandle): void {
   } catch {
     /* gone */
   }
+  try {
+    handle.closeJump?.()
+  } catch {
+    /* gone */
+  }
 }
 
 /** Lists a directory (both `.` and `..` filtered out). */
 export function listDir(handle: SftpHandle, dir: string): Promise<RemoteEntry[]> {
   return new Promise((resolve, reject) => {
-    handle.sftp.readdir(dir, (err, list) => {
+    handle.sftp.readdir(dir, async (err, list) => {
       if (err) {
         reject(new Error(`sftp-list-failed:${err.message}`))
         return
       }
-      const entries = list
-        .filter((e) => e.filename !== '.' && e.filename !== '..')
-        .map((e) => toRemoteEntry(dir, e))
-        .sort((a, b) => {
-          // Directories first, then case-insensitive name order.
-          if (a.kind === 'dir' && b.kind !== 'dir') return -1
-          if (b.kind === 'dir' && a.kind !== 'dir') return 1
+      try {
+        const entries = await Promise.all(
+          list
+            .filter((e) => e.filename !== '.' && e.filename !== '..')
+            .map(async (e) => {
+              const entry = toRemoteEntry(dir, e)
+              if (entry.kind !== 'link') return entry
+              // Resolve the link target so a symlink to a directory can be
+              // opened like a folder. Best effort: dangling links stay links.
+              const target = await new Promise<'file' | 'dir' | null>((res) => {
+                handle.sftp.stat(entry.path, (statErr, stats) => {
+                  if (statErr || !stats) res(null)
+                  else res(stats.isDirectory() ? 'dir' : 'file')
+                })
+              })
+              return target ? { ...entry, linkTarget: target } : entry
+            })
+        )
+        entries.sort((a, b) => {
+          // Directories (including symlinks to directories) first, then name.
+          const aDir = a.kind === 'dir' || a.linkTarget === 'dir'
+          const bDir = b.kind === 'dir' || b.linkTarget === 'dir'
+          if (aDir && !bDir) return -1
+          if (bDir && !aDir) return 1
           return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
         })
-      resolve(entries)
+        resolve(entries)
+      } catch (e) {
+        reject(new Error(`sftp-list-failed:${e instanceof Error ? e.message : 'lookup failed'}`))
+      }
     })
   })
 }

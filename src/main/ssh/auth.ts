@@ -1,5 +1,39 @@
+import { existsSync } from 'node:fs'
+import { platform } from 'node:os'
 import type { ConnectConfig } from 'ssh2'
 import type { ServerEntry } from '@shared/types'
+
+/**
+ * Resolves the SSH agent path for the current platform.
+ *
+ * - Explicit SSH_AUTH_SOCK wins (OpenSSH on Unix, Git Bash/Cygwin on Windows).
+ * - Windows: OpenSSH's agent listens on the named pipe
+ *   `\\.\pipe\openssh-ssh-agent`; ssh2 also accepts the literal `pageant`
+ *   to talk to PuTTY's Pageant.
+ * - Unix: the conventional ssh-agent socket as a fallback.
+ *
+ * Returning undefined when nothing is available lets ssh2 surface a clear
+ * auth failure instead of spawning a Pageant helper with no agent running.
+ */
+export function resolveAgentPath(
+  env: Record<string, string | undefined> = process.env,
+  plat: NodeJS.Platform = platform()
+): string | undefined {
+  const sock = env.SSH_AUTH_SOCK
+  if (sock) return sock
+
+  if (plat === 'win32') {
+    // Named pipes can't be checked with existsSync reliably, so use the
+    // built-in OpenSSH agent pipe as the Windows default.
+    return '\\\\.\\pipe\\openssh-ssh-agent'
+  }
+
+  const unixSock = env.XDG_RUNTIME_DIR
+    ? `${env.XDG_RUNTIME_DIR}/ssh-agent.socket`
+    : undefined
+  if (unixSock && existsSync(unixSock)) return unixSock
+  return undefined
+}
 
 /**
  * Builds the authentication half of an ssh2 connect config from a stored
@@ -8,7 +42,10 @@ import type { ServerEntry } from '@shared/types'
  *
  * Never log or return this object — it carries secrets.
  */
-export function authConfig(server: ServerEntry): Partial<ConnectConfig> {
+export function authConfig(
+  server: ServerEntry,
+  env: Record<string, string | undefined> = process.env
+): Partial<ConnectConfig> {
   switch (server.authMethod) {
     case 'key': {
       if (!server.keyAuth?.privateKey) {
@@ -19,9 +56,15 @@ export function authConfig(server: ServerEntry): Partial<ConnectConfig> {
         ...(server.keyAuth.passphrase ? { passphrase: server.keyAuth.passphrase } : {})
       }
     }
-    case 'agent':
-      // Uses SSH_AUTH_SOCK when present (Windows: Pageant/OpenSSH agent).
-      return { agent: process.env.SSH_AUTH_SOCK }
+    case 'agent': {
+      const agent = resolveAgentPath(env)
+      if (!agent) {
+        throw new Error(
+          'invalid-input:no SSH agent found — start ssh-agent or set SSH_AUTH_SOCK'
+        )
+      }
+      return { agent }
+    }
     case 'password':
     default:
       return { password: server.password }

@@ -23,6 +23,7 @@ import { Button, Checkbox, IconButton, Input, Select } from '../../components/ui
 import { friendlyError } from '../../lib/errors'
 import { ChmodDialog, RenameDialog } from './RenameDialog'
 import { COLUMNS, ColumnResizer, useColumnState } from './columns'
+import { isDirEntry, sftpKind } from '@shared/entry-kind'
 import { octalToRwx } from './mode-utils'
 
 function formatBytes(n: number): string {
@@ -54,6 +55,7 @@ export function FilesPanel({
 }) {
   const [connectionId, setConnectionId] = useState<string | null>(null)
   const [cwd, setCwd] = useState('/')
+  const [homeDir, setHomeDir] = useState('/')
   const [entries, setEntries] = useState<RemoteEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -99,6 +101,7 @@ export function FilesPanel({
           return
         }
         setConnectionId(id)
+        setHomeDir(homeDir || '/')
         setCwd(homeDir || '/')
       })
       .catch((err) => {
@@ -333,7 +336,7 @@ export function FilesPanel({
       const r = await window.sshvault.sftpDownload({
         connectionId,
         remotePaths: chosen.map((e) => e.path),
-        kinds: chosen.map((e) => e.kind)
+        kinds: chosen.map((e) => sftpKind(e))
       })
       if (!r.ok) return
     } catch (err) {
@@ -356,7 +359,7 @@ export function FilesPanel({
         await window.sshvault.sftpDelete({
           connectionId,
           target: entry.path,
-          kind: entry.kind
+          kind: sftpKind(entry)
         })
       }
       await refresh(cwd)
@@ -414,8 +417,10 @@ export function FilesPanel({
   // ---- rendering -----------------------------------------------------------
 
   const sorted = [...entries].sort((a, b) => {
-    if (a.kind === 'dir' && b.kind !== 'dir') return -1
-    if (b.kind === 'dir' && a.kind !== 'dir') return 1
+    const aDir = isDirEntry(a)
+    const bDir = isDirEntry(b)
+    if (aDir && !bDir) return -1
+    if (bDir && !aDir) return 1
     const cmp =
       sortKey === 'name'
         ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
@@ -463,7 +468,7 @@ export function FilesPanel({
           >
             <ArrowRight size={14} />
           </IconButton>
-          <IconButton label="Go to home directory" onClick={() => navigate('/')} disabled={!connectionId}>
+          <IconButton label="Go to home directory" onClick={() => navigate(homeDir)} disabled={!connectionId}>
             <Home size={14} />
           </IconButton>
           <IconButton
@@ -674,7 +679,7 @@ export function FilesPanel({
                       setSelected(new Set([entry.path]))
                     }}
                     onDoubleClick={() => {
-                      if (entry.kind === 'dir') navigate(entry.path)
+                      if (isDirEntry(entry)) navigate(entry.path)
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault()
@@ -684,7 +689,7 @@ export function FilesPanel({
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
-                        if (entry.kind === 'dir') navigate(entry.path)
+                        if (isDirEntry(entry)) navigate(entry.path)
                         else toggle(entry.path)
                       }
                     }}
@@ -700,7 +705,7 @@ export function FilesPanel({
                         aria-label={`Select ${entry.name}`}
                       />
                     </span>
-                    {entry.kind === 'dir' ? (
+                    {isDirEntry(entry) ? (
                       <FolderClosed size={14} className="shrink-0 text-accent" />
                     ) : (
                       <FileIcon size={14} className="shrink-0 text-faint" />
@@ -727,7 +732,7 @@ export function FilesPanel({
                         className="shrink-0 overflow-hidden text-right tabular-nums text-faint"
                         style={{ width: cols.widthOf("size") }}
                       >
-                        {entry.kind === "dir" ? "—" : formatBytes(entry.size)}
+                        {isDirEntry(entry) ? "—" : formatBytes(entry.size)}
                       </span>
                     )}
                     {/* Modified */}
@@ -843,7 +848,7 @@ export function FilesPanel({
           selectionCount={selected.size}
           onClose={() => setMenu(null)}
           onOpen={() => {
-            if (menu.entry.kind === 'dir') navigate(menu.entry.path)
+            if (isDirEntry(menu.entry)) navigate(menu.entry.path)
             setMenu(null)
           }}
           onRename={() => {
@@ -975,7 +980,7 @@ function RowContextMenu({
       className="fixed z-50 w-44 rounded-lg border border-line bg-panel p-1 shadow-2xl"
       onContextMenu={(e) => e.preventDefault()}
     >
-      {menu.entry.kind === 'dir' && (
+      {isDirEntry(menu.entry) && (
         <>
           {item('Open', <FolderClosed size={13} />, onOpen)}
           <div className="my-1 h-px bg-line-soft" />

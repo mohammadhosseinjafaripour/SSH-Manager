@@ -218,6 +218,8 @@ export interface RemoteEntry {
   modifiedAt: string
   permissions: number
   isSymlink: boolean
+  /** For symlinks: what the link resolves to (best effort). */
+  linkTarget?: 'file' | 'dir'
 }
 
 export interface TransferProgress {

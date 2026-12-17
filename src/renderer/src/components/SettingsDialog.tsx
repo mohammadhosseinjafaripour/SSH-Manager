@@ -128,10 +128,26 @@ export function SettingsDialog() {
     applyTheme(saved.theme)
   }
 
-  const saveIdle = async (value: string) => {
+  const saveIdle = async (value: string, input?: HTMLInputElement) => {
     const n = parseInt(value, 10)
-    if (Number.isNaN(n)) return
-    await updateSettings({ idleLockMinutes: n })
+    if (Number.isNaN(n)) {
+      // Blank/invalid text must not stay on screen as if it were saved.
+      if (input) input.value = String(settings.idleLockMinutes)
+      return
+    }
+    const saved = await updateSettings({ idleLockMinutes: n })
+    // Reflect the clamped result (1..240) back into the field.
+    if (input) input.value = String(saved.idleLockMinutes)
+  }
+
+  const saveFontSize = async (value: string, input?: HTMLInputElement) => {
+    const n = parseInt(value, 10)
+    if (Number.isNaN(n)) {
+      if (input) input.value = String(settings.terminalFontSize ?? 13)
+      return
+    }
+    const saved = await updateSettings({ terminalFontSize: n })
+    if (input) input.value = String(saved.terminalFontSize)
   }
 
   return (
@@ -177,7 +193,18 @@ export function SettingsDialog() {
             max={240}
             defaultValue={settings.idleLockMinutes}
             key={settings.idleLockMinutes}
-            onBlur={(e) => void saveIdle(e.target.value)}
+            onBlur={(e) => void saveIdle(e.target.value, e.target)}
+          />
+        </Field>
+
+        <Field label="Terminal font size (px)" hint="8–24 px. Applies to open terminals immediately.">
+          <Input
+            type="number"
+            min={8}
+            max={24}
+            defaultValue={settings.terminalFontSize ?? 13}
+            key={settings.terminalFontSize}
+            onBlur={(e) => void saveFontSize(e.target.value, e.target)}
           />
         </Field>
 

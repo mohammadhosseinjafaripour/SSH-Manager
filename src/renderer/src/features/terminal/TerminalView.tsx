@@ -202,6 +202,7 @@ export function TerminalPane({
   // rendering.
   const [search, setSearch] = useState<SearchAddon | null>(null)
   const autocompleteOn = useVault((st) => st.settings.autocomplete !== false)
+  const terminalFontSize = useVault((st) => st.settings.terminalFontSize ?? 13)
   const completion = useInlineCompletion({ serverId: pane.serverId, enabled: autocompleteOn })
   // Where to paint the ghost: the cursor cell, measured from the renderer's
   // own dimensions (cell size = screen width / cols).
@@ -316,7 +317,7 @@ export function TerminalPane({
 
     const term = new Terminal({
       fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-      fontSize: 13,
+      fontSize: terminalFontSize,
       lineHeight: 1.25,
       cursorBlink: true,
       scrollback: 5000,
@@ -512,6 +513,16 @@ export function TerminalPane({
     }
   }, [isActive])
 
+  // Live-apply terminal font size changes from Settings without rebuilding
+  // the terminal (which would lose the scrollback).
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    term.options.fontSize = terminalFontSize
+    const t = setTimeout(() => fitRef.current?.(), 0)
+    return () => clearTimeout(t)
+  }, [terminalFontSize])
+
   const meta = STATUS_META[pane.status] ?? STATUS_META.connected
   const showConnecting = pane.status === 'connecting' || pane.status === 'hostkey-unknown' || pane.status === 'hostkey-changed'
   const showFailure =
@@ -572,8 +583,8 @@ export function TerminalPane({
           into the terminal buffer — a wrong guess can never corrupt the PTY. */}
       {completion.ghost && cursorPos && (
         <div
-          className="pointer-events-none absolute z-20 whitespace-pre font-mono text-[13px] leading-[1.25] text-muted/55"
-          style={{ left: cursorPos.left, top: cursorPos.top }}
+          className="pointer-events-none absolute z-20 whitespace-pre font-mono leading-[1.25] text-muted/55"
+          style={{ left: cursorPos.left, top: cursorPos.top, fontSize: terminalFontSize }}
           aria-hidden="true"
         >
           {completion.ghost.text}

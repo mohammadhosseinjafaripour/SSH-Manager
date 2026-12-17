@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { pathCompletionContext } from '@shared/completion'
 import type { InlineSuggestion } from '@shared/types'
 
 /**
@@ -69,8 +70,13 @@ export function useInlineCompletion({ serverId, enabled }: Options) {
         return
       }
       timer.current = setTimeout(() => {
+        const path = pathCompletionContext(line)
         window.sshvault
-          .complete({ serverId, line })
+          .complete({
+            serverId,
+            line,
+            ...(path ? { pathDir: path.pathDir, pathKind: path.pathKind } : {})
+          })
           .then((res) => {
             if (myToken !== token.current) return // superseded by newer input
             setSuggestions(res.filter((s) => s.insert.length > 0))

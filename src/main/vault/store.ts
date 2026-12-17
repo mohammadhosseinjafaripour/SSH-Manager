@@ -378,6 +378,10 @@ export class VaultStore {
       if (patch.autoReconnect !== undefined) p.settings.autoReconnect = !!patch.autoReconnect
       if (patch.autocomplete !== undefined) p.settings.autocomplete = !!patch.autocomplete
       if (patch.autoUpdate !== undefined) p.settings.autoUpdate = !!patch.autoUpdate
+      if (patch.terminalFontSize !== undefined) {
+        const size = Math.min(24, Math.max(8, Math.round(patch.terminalFontSize)))
+        p.settings.terminalFontSize = size
+      }
       return p.settings
     })
   }

@@ -34,6 +34,17 @@ describe('VaultStore', () => {
     expect(payload.settings.lockOnOsLock).toBe(false)
   })
 
+  it('terminalFontSize updates are clamped to 8–24', async () => {
+    const { store } = freshStore()
+    await store.create(PW)
+    await store.updateSettings({ terminalFontSize: 20 })
+    expect(store.getPayload().settings.terminalFontSize).toBe(20)
+    await store.updateSettings({ terminalFontSize: 2 })
+    expect(store.getPayload().settings.terminalFontSize).toBe(8)
+    await store.updateSettings({ terminalFontSize: 99 })
+    expect(store.getPayload().settings.terminalFontSize).toBe(24)
+  })
+
   it('legacy vault without lockOnOsLock gets the on default merged in', async () => {
     const { store, dir } = freshStore()
     // A vault written by an older version: no lockOnOsLock key in settings.

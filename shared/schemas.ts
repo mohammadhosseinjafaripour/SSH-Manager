@@ -48,6 +48,8 @@ export const serverFormSchema = z.object({
   keyPassphrase: z.string().max(256).default(''),
   tags: z.array(z.string().max(24)).max(12).default([]),
   notes: z.string().max(2000).default(''),
+  /** Bastion hop server id; null/empty means direct connection. */
+  jumpHostId: z.string().nullable().default(null),
   elevate: elevateSchema
 })
 
