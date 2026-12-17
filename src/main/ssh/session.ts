@@ -8,6 +8,7 @@ import { checkPin, fingerprintOf } from '../hostkeys/verifier'
 import { authConfig } from './auth'
 import { openJumpSocket } from './connection'
 import { ElevateDetector, buildElevateLine, makeNonce } from './elevate'
+import { TMOUT_SETUP_LINE, createEchoSuppressor } from './hidden-setup'
 
 const READY_TIMEOUT_MS = 20_000
 /**
@@ -368,13 +369,16 @@ export class SshSession {
       this.stream = stream
       // Defeat server-side idle timeouts (TMOUT, autologout, bash's
       // TMOUT=600). Sent before anything else so it is in effect immediately;
-      // harmless on shells that don't support it.
-      stream.write('TMOUT=0; unset TMOUT 2>/dev/null; export TMOUT=0\n')
+      // harmless on shells that don't support it. The echo of this line is
+      // suppressed from the output stream so it never clutters the session.
+      const suppressSetupEcho = createEchoSuppressor(TMOUT_SETUP_LINE)
       stream.on('data', (chunk: Buffer) => {
-        const text = chunk.toString('utf8')
+        const text = suppressSetupEcho.feed(chunk.toString('utf8'))
+        if (!text) return
         this.post({ type: 'data', data: text })
         this.detector?.feed(text)
       })
+      stream.write(TMOUT_SETUP_LINE + '\r')
       stream.on('close', () => this.onClosed())
       this.setStatus('connected', resumed ? 'Reconnected' : undefined)
       // Re-run elevation after a reconnect: the new shell is a normal user

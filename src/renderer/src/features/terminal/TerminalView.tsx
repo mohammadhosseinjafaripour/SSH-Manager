@@ -196,6 +196,7 @@ export function TerminalPane({
   broadcast: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const termRef = useRef<Terminal | null>(null)
   // The addon lives in state (not a ref) because it is read during render when
   // the search bar mounts; a ref read there would be unsafe under concurrent
   // rendering.
@@ -321,6 +322,7 @@ export function TerminalPane({
       scrollback: 5000,
       theme: terminalColors()
     })
+    termRef.current = term
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.loadAddon(new WebLinksAddon())
@@ -487,15 +489,25 @@ export function TerminalPane({
       themeObserver.disconnect()
       host.removeEventListener('contextmenu', onContext)
       unregisterTerminalWriter(pane.sessionId)
+      termRef.current = null
       term.dispose()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pane.sessionId])
 
-  // Refit when the pane becomes visible again (xterm can't size hidden DOM).
+  // Refit when the pane becomes visible again (xterm can't size hidden DOM),
+  // and hand focus to it: when TerminalView stays mounted behind the Servers
+  // screen, this is what makes keyboard input work the moment you switch back.
   useEffect(() => {
     if (isActive) {
-      const t = setTimeout(() => fitRef.current?.(), 20)
+      const t = setTimeout(() => {
+        fitRef.current?.()
+        const term = termRef.current
+        if (term) {
+          term.refresh(0, Math.max(0, term.rows - 1))
+          term.focus()
+        }
+      }, 20)
       return () => clearTimeout(t)
     }
   }, [isActive])

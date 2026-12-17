@@ -256,7 +256,14 @@ function MainLayout() {
     <div className="flex h-full">
       <Sidebar />
       <main className="min-w-0 flex-1">
-        {active === 'servers' ? <ServersView /> : <TerminalView />}
+        {active === 'servers' && <ServersView />}
+        {/* Keep TerminalView mounted while the Servers screen is shown:
+            unmounting it disposed every xterm instance, and remounting made a
+            fresh empty terminal with no scrollback or prompt until the next
+            byte arrived. Hiding it preserves every pane exactly as it was. */}
+        <div className={active === 'servers' ? 'hidden' : 'h-full'}>
+          <TerminalView />
+        </div>
       </main>
     </div>
   )
