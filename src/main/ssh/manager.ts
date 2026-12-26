@@ -80,6 +80,11 @@ export class ConnectionManager {
     return undefined
   }
 
+  /** Current working directory of the live session for a server, if known. */
+  cwdForServer(serverId: string): string | null {
+    return this.findByServer(serverId)?.getCwd() ?? null
+  }
+
   closeAll(): void {
     for (const s of this.sessions.values()) s.destroy()
     this.sessions.clear()

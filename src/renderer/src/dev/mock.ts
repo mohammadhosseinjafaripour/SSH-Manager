@@ -470,6 +470,10 @@ export function createMockBridge(): Bridge {
         message: 'Connected and authenticated (mock)'
       }
     },
+    sessionCwd: async (serverId) => {
+      const s = state.servers.find((x) => x.id === serverId)
+      return { cwd: s ? `/home/${s.username}` : null }
+    },
     hostkeyReplacePin: async ({ serverId, confirmation }) => {
       const s = state.servers.find((x) => x.id === serverId)
       if (!s || confirmation.trim() !== s.name) throw new Error('replace-confirmation-mismatch')

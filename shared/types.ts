@@ -349,6 +349,8 @@ export interface Bridge {
   sessionOpen(serverId: string): Promise<{ sessionId: string }>
   sessionClose(sessionId: string): Promise<void>
   sessionTest(serverId: string): Promise<TestConnectionResult>
+  /** Working directory of a live session, tracked from `cd`/OSC 7. */
+  sessionCwd(serverId: string): Promise<{ cwd: string | null }>
   hostkeyReplacePin(input: {
     serverId: string
     receivedFingerprint: string
@@ -372,10 +374,12 @@ export interface Bridge {
     localPaths: string[]
     conflictPolicy?: ConflictPolicy
   }): Promise<{ uploaded: number }>
-  /** Opens a native picker and uploads the chosen files/folders. */
+  /** Opens a native picker and uploads the chosen files or folder. */
   sftpPickAndUpload(input: {
     connectionId: string
     remoteDir: string
+    /** 'files' picks one or more files; 'folder' picks one or more folders. */
+    kind: 'files' | 'folder'
     conflictPolicy?: ConflictPolicy
   }): Promise<{ ok: boolean; uploaded: number }>
   /** Checks which remote paths already exist (before uploading). */
@@ -504,6 +508,7 @@ export const BRIDGE_CHANNELS = {
   sessionOpen: 'sessions:open',
   sessionClose: 'sessions:close',
   sessionTest: 'sessions:test',
+  sessionCwd: 'sessions:cwd',
   hostkeyReplacePin: 'hostkeys:replace-pin',
   sftpOpen: 'sftp:open',
   sftpClose: 'sftp:close',

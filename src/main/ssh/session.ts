@@ -8,7 +8,8 @@ import { checkPin, fingerprintOf } from '../hostkeys/verifier'
 import { authConfig } from './auth'
 import { openJumpSocket } from './connection'
 import { ElevateDetector, buildElevateLine, makeNonce } from './elevate'
-import { TMOUT_SETUP_LINE, createEchoSuppressor } from './hidden-setup'
+import { OSC7_PROBE_LINE, TMOUT_SETUP_LINE, createEchoSuppressor } from './hidden-setup'
+import { applyCdCommand, createOsc7Watcher, type CwdState } from './cwd-tracker'
 
 const READY_TIMEOUT_MS = 20_000
 /**
@@ -61,6 +62,11 @@ export class SshSession {
   private history: string[] = []
   /** Line currently being typed, reconstructed from keystrokes. */
   private currentLine = ''
+  /**
+   * Remote working directory, tracked from `cd` commands and OSC 7 output.
+   * Used as the default drop target when dropping files onto the terminal.
+   */
+  private cwdState: CwdState = { cwd: null, home: null, prev: null }
 
   constructor(private readonly opts: SshSessionOptions) {}
 
@@ -372,13 +378,24 @@ export class SshSession {
       // harmless on shells that don't support it. The echo of this line is
       // suppressed from the output stream so it never clutters the session.
       const suppressSetupEcho = createEchoSuppressor(TMOUT_SETUP_LINE)
+      const suppressCwdEcho = createEchoSuppressor(OSC7_PROBE_LINE)
+      const osc7 = createOsc7Watcher((path) => {
+        this.cwdState = {
+          cwd: path,
+          // The login shell starts in $HOME, so the first report seeds home.
+          home: this.cwdState.home ?? path,
+          prev: this.cwdState.cwd
+        }
+      })
       stream.on('data', (chunk: Buffer) => {
-        const text = suppressSetupEcho.feed(chunk.toString('utf8'))
+        const text = suppressCwdEcho.feed(suppressSetupEcho.feed(chunk.toString('utf8')))
         if (!text) return
+        osc7.feed(text)
         this.post({ type: 'data', data: text })
         this.detector?.feed(text)
       })
       stream.write(TMOUT_SETUP_LINE + '\r')
+      stream.write(OSC7_PROBE_LINE + '\r')
       stream.on('close', () => this.onClosed())
       this.setStatus('connected', resumed ? 'Reconnected' : undefined)
       // Re-run elevation after a reconnect: the new shell is a normal user
@@ -465,6 +482,10 @@ export class SshSession {
         if (cmd) {
           this.history.push(cmd)
           if (this.history.length > 500) this.history.shift()
+          const next = applyCdCommand(cmd, this.cwdState)
+          if (next) {
+            this.cwdState = { ...this.cwdState, cwd: next.cwd, prev: next.prev }
+          }
         }
         this.currentLine = ''
       } else if (ch === '\x7f') {
@@ -495,6 +516,11 @@ export class SshSession {
   /** The line currently being typed (best effort). */
   getCurrentLine(): string {
     return this.currentLine
+  }
+
+  /** Last known remote working directory, or null when it can't be determined. */
+  getCwd(): string | null {
+    return this.cwdState.cwd ?? this.cwdState.home ?? null
   }
 
   // ---- helpers -------------------------------------------------------------

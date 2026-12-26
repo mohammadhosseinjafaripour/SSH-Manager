@@ -6,8 +6,10 @@ import {
   ArrowUp,
   Download,
   File as FileIcon,
+  FileUp,
   FolderClosed,
   FolderPlus,
+  FolderUp,
   Home,
   Loader2,
   Pencil,
@@ -73,6 +75,7 @@ export function FilesPanel({
   const [conflictPolicy, setConflictPolicy] = useState<ConflictPolicy>('overwrite')
   const [pendingUpload, setPendingUpload] = useState<{ localPaths: string[] } | null>(null)
   const [conflicts, setConflicts] = useState<string[]>([])
+  const [uploadMenuOpen, setUploadMenuOpen] = useState(false)
   const dragDepth = useRef(0)
   // Directory history for the mouse back/forward side buttons (and the header
   // arrows), like a file manager. Capped so an exploration spree can't grow
@@ -238,14 +241,16 @@ export function FilesPanel({
 
   // ---- operations ----------------------------------------------------------
 
-  const uploadPicked = async () => {
+  const uploadPicked = async (kind: 'files' | 'folder' = 'files') => {
     if (!connectionId || busy) return
+    setUploadMenuOpen(false)
     setBusy(true)
     setError(null)
     try {
       const r = await window.sshvault.sftpPickAndUpload({
         connectionId,
         remoteDir: cwd,
+        kind,
         conflictPolicy
       })
       if (r.ok) await refresh(cwd)
@@ -518,10 +523,47 @@ export function FilesPanel({
             { value: 'skip', label: 'Skip existing' }
           ]}
         />
-        <Button size="sm" variant="secondary" onClick={() => void uploadPicked()} loading={busy}>
-          <Upload size={13} />
-          Upload
-        </Button>
+        <div className="relative">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setUploadMenuOpen((v) => !v)}
+            loading={busy}
+            disabled={!connectionId}
+            aria-haspopup="menu"
+            aria-expanded={uploadMenuOpen}
+            title="Upload files or folders to this directory"
+          >
+            <Upload size={13} />
+            Upload
+          </Button>
+          {uploadMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setUploadMenuOpen(false)} />
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border border-line bg-panel p-1 shadow-2xl"
+              >
+                <Button
+                  variant="ghost"
+                  onClick={() => void uploadPicked('files')}
+                  className="h-auto min-h-0 w-full justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] font-normal text-muted hover:bg-panel-2 hover:text-fg"
+                >
+                  <FileUp size={13} />
+                  Files…
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => void uploadPicked('folder')}
+                  className="h-auto min-h-0 w-full justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-[12.5px] font-normal text-muted hover:bg-panel-2 hover:text-fg"
+                >
+                  <FolderUp size={13} />
+                  Folder…
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       {/* error */}

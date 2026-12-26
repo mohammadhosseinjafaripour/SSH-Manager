@@ -45,6 +45,7 @@ const api: Bridge = {
   sessionOpen: (serverId) => ipcRenderer.invoke(BRIDGE_CHANNELS.sessionOpen, serverId),
   sessionClose: (sessionId) => ipcRenderer.invoke(BRIDGE_CHANNELS.sessionClose, sessionId),
   sessionTest: (serverId) => ipcRenderer.invoke(BRIDGE_CHANNELS.sessionTest, serverId),
+  sessionCwd: (serverId) => ipcRenderer.invoke(BRIDGE_CHANNELS.sessionCwd, serverId),
   hostkeyReplacePin: (input) => ipcRenderer.invoke(BRIDGE_CHANNELS.hostkeyReplacePin, input),
 
   sftpOpen: (input) => ipcRenderer.invoke(BRIDGE_CHANNELS.sftpOpen, input),

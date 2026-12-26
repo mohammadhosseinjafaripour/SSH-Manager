@@ -258,8 +258,11 @@ export function TerminalPane({
     setDropState('busy')
     setDropMsg(`Uploading ${paths.length} item${paths.length === 1 ? '' : 's'}…`)
     try {
+      // Upload into the shell's current directory, not always $HOME.
+      const { cwd } = await window.sshvault.sessionCwd(pane.serverId).catch(() => ({ cwd: null }))
       const res = await window.sshvault.sftpUploadToServer({
         serverId: pane.serverId,
+        ...(cwd ? { remoteDir: cwd } : {}),
         localPaths: paths
       })
       finishDrop('done', `Uploaded ${res.uploaded} item(s) to ${res.remoteDir}`)

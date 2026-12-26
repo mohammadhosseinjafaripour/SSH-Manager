@@ -15,6 +15,13 @@
 
 export const TMOUT_SETUP_LINE = 'TMOUT=0; unset TMOUT 2>/dev/null; export TMOUT=0'
 
+/**
+ * Emits an OSC 7 working-directory report once at login so the app knows the
+ * shell's starting directory even without a shell integration. Uses PDW (PWD)
+ * which every POSIX shell exports; the echo is suppressed like the TMOUT line.
+ */
+export const OSC7_PROBE_LINE = `printf '\\033]7;file://%s%s\\007' "$HOSTNAME" "$PWD"`
+
 function skipAnsi(raw: string, i: number): number {
   const next = raw[i + 1]
   if (next === '[') {

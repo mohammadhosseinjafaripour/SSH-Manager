@@ -523,13 +523,25 @@ export function registerIpc(store: VaultStore, manager: ConnectionManager): void
   handle(
     'sftpPickAndUpload',
     async (
-      input: { connectionId: string; remoteDir: string; conflictPolicy?: ConflictPolicy },
+      input: {
+        connectionId: string
+        remoteDir: string
+        kind?: 'files' | 'folder'
+        conflictPolicy?: ConflictPolicy
+      },
       event: Electron.IpcMainInvokeEvent
     ) => {
       const win = BrowserWindow.fromWebContents(event.sender)!
+      // Electron cannot combine openFile and openDirectory in one dialog on
+      // Windows (it collapses to one mode or refuses), so the picker is
+      // explicit: "Files" allows multiple files, "Folder" multiple folders.
+      const kind = input.kind === 'folder' ? 'folder' : 'files'
       const picked = await dialog.showOpenDialog(win, {
-        title: 'Upload to server',
-        properties: ['openFile', 'openDirectory', 'multiSelections']
+        title: kind === 'folder' ? 'Upload folders to server' : 'Upload files to server',
+        properties:
+          kind === 'folder'
+            ? ['openDirectory', 'multiSelections']
+            : ['openFile', 'multiSelections']
       })
       if (picked.canceled || picked.filePaths.length === 0) return { ok: false, uploaded: 0 }
       const handle = requireHandle(input.connectionId)
@@ -741,6 +753,7 @@ export function registerIpc(store: VaultStore, manager: ConnectionManager): void
   handle('sessionClose', (sessionId: string) => manager.close(sessionId))
 
   handle('sessionTest', (serverId: string) => testConnection(store.getServer(serverId), store))
+  handle('sessionCwd', (serverId: string) => ({ cwd: manager.cwdForServer(serverId) }))
 
   handle(
     'hostkeyReplacePin',
